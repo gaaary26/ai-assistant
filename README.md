@@ -39,13 +39,13 @@ flowchart LR
 
 ### AI 工具
 
-| 工具 | 用途 |
-|---|---|
-| `SearchBikeStations` | 依站名、地址關鍵字或行政區搜尋站點，回傳最新可借／可還數量 |
-| `FindNearbyBikeStations` | 依座標找出半徑內最近的站點，可篩選「有車可借」或「有位可還」 |
-| `GetBikeStationHistory` | 查單一站點過去數小時的每小時平均、最小、最大可借車數 |
-| `GetDistrictBikeSummary` | 各行政區的站點數、可借車數、電輔車數、空位與無車站點數 |
-| `GetCurrentTime` | 取得目前時間（Asia/Taipei），讓 agent 解析「剛剛」「早上」等相對時間 |
+| 工具                     | 用途                                                                 |
+| ------------------------ | -------------------------------------------------------------------- |
+| `SearchBikeStations`     | 依站名、地址關鍵字或行政區搜尋站點，回傳最新可借／可還數量           |
+| `FindNearbyBikeStations` | 依座標找出半徑內最近的站點，可篩選「有車可借」或「有位可還」         |
+| `GetBikeStationHistory`  | 查單一站點過去數小時的每小時平均、最小、最大可借車數                 |
+| `GetDistrictBikeSummary` | 各行政區的站點數、可借車數、電輔車數、空位與無車站點數               |
+| `GetCurrentTime`         | 取得目前時間（Asia/Taipei），讓 agent 解析「剛剛」「早上」等相對時間 |
 
 ## 設計決策
 
@@ -101,11 +101,11 @@ php artisan sail:install   # 第一次使用時產生 compose.yaml
 
 ### 環境變數
 
-| 變數 | 說明 | 預設值 |
-|---|---|---|
+| 變數                    | 說明                           | 預設值                 |
+| ----------------------- | ------------------------------ | ---------------------- |
 | `KAOHSIUNG_YOUBIKE_URL` | 高雄 YouBike 開放資料 API 網址 | 高雄市政府開放資料平台 |
-| `DB_CONNECTION` | 資料庫 | `sqlite` |
-| `QUEUE_CONNECTION` | Queue driver | `database` |
+| `DB_CONNECTION`         | 資料庫                         | `sqlite`               |
+| `QUEUE_CONNECTION`      | Queue driver                   | `database`             |
 
 ## 測試
 
