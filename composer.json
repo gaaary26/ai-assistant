@@ -1,12 +1,17 @@
 {
     "$schema": "https://getcomposer.org/schema.json",
-    "name": "laravel/blank-vue-starter-kit",
-    "type": "project",
-    "description": "The skeleton application for the Laravel framework.",
+    "name": "gaaary26/ai-assistant",
+    "description": "AI agent for querying Kaohsiung YouBike real-time availability and trends with LLM tool calling.",
     "keywords": [
         "laravel",
-        "framework"
+        "ai-agent",
+        "tool-calling",
+        "llm",
+        "youbike",
+        "kaohsiung",
+        "open-data"
     ],
+    "type": "project",
     "license": "MIT",
     "require": {
         "php": "^8.3",
