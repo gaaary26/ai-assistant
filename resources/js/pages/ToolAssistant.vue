@@ -228,7 +228,7 @@ function send(text?: string): void {
                                 >
                             </summary>
                             <div
-                                class="mt-2 space-y-1 font-mono break-all whitespace-pre-wrap"
+                                class="mt-2 max-h-40 space-y-1 overflow-y-auto font-mono break-all whitespace-pre-wrap"
                             >
                                 <div>
                                     <strong>參數：</strong
