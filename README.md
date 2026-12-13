@@ -6,8 +6,7 @@
 > 「新興區過去 6 小時哪一站最常沒車？」
 > 「左營各站現在的空位狀況？」
 
-<!-- TODO：放一張操作截圖或 GIF，例如 docs/demo.gif -->
-<!-- ![Demo](docs/demo.gif) -->
+![高雄 YouBike AI 查詢助理操作畫面](docs/demo.png)
 
 ## 功能
 
