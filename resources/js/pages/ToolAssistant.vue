@@ -2,6 +2,7 @@
 import { Head, useHttp } from '@inertiajs/vue3';
 import { ref, watch } from 'vue';
 import { chat } from '@/actions/App/Http/Controllers/ToolAssistantController';
+import { renderMarkdown } from '@/lib/markdown';
 
 interface StationStats {
     station_count: number;
@@ -227,7 +228,7 @@ function send(text?: string): void {
                                 >
                             </summary>
                             <div
-                                class="mt-2 space-y-1 font-mono break-all whitespace-pre-wrap"
+                                class="mt-2 max-h-40 space-y-1 overflow-y-auto font-mono break-all whitespace-pre-wrap"
                             >
                                 <div>
                                     <strong>參數：</strong
@@ -240,15 +241,16 @@ function send(text?: string): void {
                         </details>
 
                         <div
-                            class="max-w-[80%] rounded-lg px-4 py-2 text-sm whitespace-pre-wrap"
-                            :class="
-                                message.role === 'user'
-                                    ? 'bg-[#1b1b18] text-white dark:bg-[#EDEDEC] dark:text-[#1b1b18]'
-                                    : 'bg-[#f5f5f3] dark:bg-[#1f1f1d]'
-                            "
+                            v-if="message.role === 'user'"
+                            class="max-w-[80%] rounded-lg bg-[#1b1b18] px-4 py-2 text-sm whitespace-pre-wrap text-white dark:bg-[#EDEDEC] dark:text-[#1b1b18]"
                         >
                             {{ message.content }}
                         </div>
+                        <div
+                            v-else
+                            class="max-w-[80%] space-y-2 overflow-x-auto rounded-lg bg-[#f5f5f3] px-4 py-2 text-sm dark:bg-[#1f1f1d] [&_code]:rounded [&_code]:bg-black/5 [&_code]:px-1 [&_code]:font-mono dark:[&_code]:bg-white/10 [&_ol]:list-decimal [&_ol]:pl-5 [&_strong]:font-semibold [&_table]:border-collapse [&_td]:border [&_td]:border-[#e3e3e0] [&_td]:px-2 [&_td]:py-1 dark:[&_td]:border-[#3E3E3A] [&_th]:border [&_th]:border-[#e3e3e0] [&_th]:px-2 [&_th]:py-1 [&_th]:text-left [&_th]:font-semibold dark:[&_th]:border-[#3E3E3A] [&_ul]:list-disc [&_ul]:pl-5"
+                            v-html="renderMarkdown(message.content)"
+                        ></div>
                     </div>
 
                     <div
