@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { Head, useHttp } from '@inertiajs/vue3';
-import { ref, watch } from 'vue';
+import { Head } from '@inertiajs/vue3';
+import { reactive, ref, watch } from 'vue';
 import { chat } from '@/actions/App/Http/Controllers/ToolAssistantController';
+import { readEventStream } from '@/lib/eventStream';
 import { renderMarkdown } from '@/lib/markdown';
 
 interface StationStats {
@@ -10,22 +11,17 @@ interface StationStats {
 }
 
 interface ToolCall {
+    id: string;
     name: string;
     arguments: Record<string, unknown>;
-    result: string;
-    successful: boolean;
+    result: string | null;
+    successful: boolean | null;
 }
 
 interface ChatMessage {
     role: 'user' | 'assistant';
     content: string;
     toolCalls?: ToolCall[];
-}
-
-interface ChatResponse {
-    reply: string;
-    tool_calls: ToolCall[];
-    stationStats: StationStats;
 }
 
 const props = defineProps<{
@@ -52,7 +48,15 @@ const rememberApiKey = ref(storedCredentials !== null);
 
 const stationStats = ref<StationStats>(props.stationStats);
 const messages = ref<ChatMessage[]>([]);
+const processing = ref(false);
+const errors = ref<Record<string, string>>({});
 const requestFailed = ref(false);
+
+const form = reactive({
+    provider: storedCredentials?.provider ?? props.providers[0],
+    api_key: storedCredentials?.api_key ?? '',
+    message: '',
+});
 
 const suggestions = [
     '美麗島站現在還有車可以借嗎？',
@@ -61,30 +65,15 @@ const suggestions = [
     '捷運美麗島站 2 號出口過去 6 小時的車輛變化',
 ];
 
-const http = useHttp<
-    {
-        provider: string;
-        api_key: string;
-        message: string;
-        history: { role: string; content: string }[];
-    },
-    ChatResponse
->({
-    provider: storedCredentials?.provider ?? props.providers[0],
-    api_key: storedCredentials?.api_key ?? '',
-    message: '',
-    history: [],
-});
-
 watch(
-    () => [rememberApiKey.value, http.provider, http.api_key],
+    () => [rememberApiKey.value, form.provider, form.api_key],
     () => {
         if (rememberApiKey.value) {
             localStorage.setItem(
                 credentialsStorageKey,
                 JSON.stringify({
-                    provider: http.provider,
-                    api_key: http.api_key,
+                    provider: form.provider,
+                    api_key: form.api_key,
                 }),
             );
         } else {
@@ -93,35 +82,133 @@ watch(
     },
 );
 
-function send(text?: string): void {
-    const message = (text ?? http.message).trim();
+/**
+ * Read Laravel's XSRF-TOKEN cookie, which the server accepts as the X-XSRF-TOKEN header.
+ */
+function xsrfToken(): string {
+    const cookie = document.cookie
+        .split('; ')
+        .find((entry) => entry.startsWith('XSRF-TOKEN='));
 
-    if (message === '' || http.api_key.trim() === '' || http.processing) {
+    return decodeURIComponent(cookie?.split('=')[1] ?? '');
+}
+
+async function send(text?: string): Promise<void> {
+    const message = (text ?? form.message).trim();
+
+    if (message === '' || form.api_key.trim() === '' || processing.value) {
         return;
     }
 
-    http.message = message;
-    http.history = messages.value
+    const history = messages.value
         .slice(-20)
         .map(({ role, content }) => ({ role, content }));
+    const exchangeStart = messages.value.length;
+
+    form.message = message;
+    errors.value = {};
     requestFailed.value = false;
+    processing.value = true;
     messages.value.push({ role: 'user', content: message });
 
-    http.post(chat.url(), {
-        onSuccess: (response: ChatResponse) => {
-            messages.value.push({
-                role: 'assistant',
-                content: response.reply,
-                toolCalls: response.tool_calls,
-            });
-            stationStats.value = response.stationStats;
-            http.message = '';
-        },
-        onError: () => {
-            messages.value.pop();
+    let completed = false;
+
+    try {
+        const response = await fetch(chat.url(), {
+            method: 'POST',
+            headers: {
+                Accept: 'application/json, text/event-stream',
+                'Content-Type': 'application/json',
+                'X-Requested-With': 'XMLHttpRequest',
+                'X-XSRF-TOKEN': xsrfToken(),
+            },
+            body: JSON.stringify({
+                provider: form.provider,
+                api_key: form.api_key,
+                message,
+                history,
+            }),
+        });
+
+        if (response.status === 422) {
+            const body = (await response.json()) as {
+                errors: Record<string, string[]>;
+            };
+            errors.value = Object.fromEntries(
+                Object.entries(body.errors).map(([field, fieldErrors]) => [
+                    field,
+                    fieldErrors[0],
+                ]),
+            );
+
+            return;
+        }
+
+        if (!response.ok) {
             requestFailed.value = true;
-        },
-    });
+
+            return;
+        }
+
+        messages.value.push({ role: 'assistant', content: '', toolCalls: [] });
+        const reply = messages.value[messages.value.length - 1];
+        let startsNewStep = false;
+
+        for await (const { event, data } of readEventStream(response)) {
+            const payload = JSON.parse(data);
+
+            switch (event) {
+                case 'step_start':
+                    startsNewStep = reply.content !== '';
+                    break;
+                case 'text_delta':
+                    reply.content +=
+                        (startsNewStep ? '\n\n' : '') + payload.delta;
+                    startsNewStep = false;
+                    break;
+                case 'tool_call':
+                    reply.toolCalls?.push({
+                        ...payload,
+                        result: null,
+                        successful: null,
+                    });
+                    break;
+                case 'tool_result':
+                    Object.assign(
+                        reply.toolCalls?.find(
+                            (toolCall) => toolCall.id === payload.id,
+                        ) ?? {},
+                        payload,
+                    );
+                    break;
+                case 'error':
+                    errors.value = { message: payload.message };
+                    break;
+                case 'done':
+                    stationStats.value = payload.stationStats;
+                    completed = true;
+                    break;
+            }
+
+            if (event === 'error' || event === 'done') {
+                break;
+            }
+        }
+
+        if (!completed && !errors.value.message) {
+            requestFailed.value = true;
+        }
+    } catch {
+        requestFailed.value = true;
+    } finally {
+        if (completed) {
+            form.message = '';
+        } else {
+            messages.value.splice(exchangeStart);
+        }
+
+        processing.value = false;
+    }
 }
 </script>
 
@@ -151,7 +238,7 @@ function send(text?: string): void {
                     <label for="provider" class="sr-only">AI 供應商</label>
                     <select
                         id="provider"
-                        v-model="http.provider"
+                        v-model="form.provider"
                         class="rounded-md border border-[#e3e3e0] bg-transparent px-2 py-2 dark:border-[#3E3E3A]"
                     >
                         <option
@@ -165,7 +252,7 @@ function send(text?: string): void {
                     <label for="api-key" class="sr-only">API key</label>
                     <input
                         id="api-key"
-                        v-model="http.api_key"
+                        v-model="form.api_key"
                         type="password"
                         autocomplete="off"
                         placeholder="貼上你的 API key"
@@ -183,8 +270,8 @@ function send(text?: string): void {
                         API key
                         只會在每次送出時傳給伺服器、轉發給供應商，伺服器不會儲存。
                     </p>
-                    <p v-if="http.errors.api_key" class="w-full text-red-600">
-                        {{ http.errors.api_key }}
+                    <p v-if="errors.api_key" class="w-full text-red-600">
+                        {{ errors.api_key }}
                     </p>
                 </div>
 
@@ -222,7 +309,12 @@ function send(text?: string): void {
                             <summary class="cursor-pointer font-mono">
                                 🔧 {{ toolCall.name }}
                                 <span
-                                    v-if="!toolCall.successful"
+                                    v-if="toolCall.successful === null"
+                                    class="animate-pulse text-[#706f6c]"
+                                    >（執行中）</span
+                                >
+                                <span
+                                    v-else-if="!toolCall.successful"
                                     class="text-red-600"
                                     >（失敗）</span
                                 >
@@ -235,7 +327,8 @@ function send(text?: string): void {
                                     >{{ JSON.stringify(toolCall.arguments) }}
                                 </div>
                                 <div>
-                                    <strong>結果：</strong>{{ toolCall.result }}
+                                    <strong>結果：</strong
+                                    >{{ toolCall.result ?? '…' }}
                                 </div>
                             </div>
                         </details>
@@ -247,14 +340,14 @@ function send(text?: string): void {
                             {{ message.content }}
                         </div>
                         <div
-                            v-else
+                            v-else-if="message.content !== ''"
                             class="max-w-[80%] space-y-2 overflow-x-auto rounded-lg bg-[#f5f5f3] px-4 py-2 text-sm dark:bg-[#1f1f1d] [&_code]:rounded [&_code]:bg-black/5 [&_code]:px-1 [&_code]:font-mono dark:[&_code]:bg-white/10 [&_ol]:list-decimal [&_ol]:pl-5 [&_strong]:font-semibold [&_table]:border-collapse [&_td]:border [&_td]:border-[#e3e3e0] [&_td]:px-2 [&_td]:py-1 dark:[&_td]:border-[#3E3E3A] [&_th]:border [&_th]:border-[#e3e3e0] [&_th]:px-2 [&_th]:py-1 [&_th]:text-left [&_th]:font-semibold dark:[&_th]:border-[#3E3E3A] [&_ul]:list-disc [&_ul]:pl-5"
                             v-html="renderMarkdown(message.content)"
                         ></div>
                     </div>
 
                     <div
-                        v-if="http.processing"
+                        v-if="processing"
                         class="animate-pulse text-sm text-[#706f6c]"
                     >
                         AI 思考中…
@@ -267,33 +360,30 @@ function send(text?: string): void {
                 >
                     <div class="flex gap-2">
                         <input
-                            v-model="http.message"
+                            v-model="form.message"
                             v-focus
                             type="text"
                             placeholder="輸入訊息，例如：美麗島站還有車嗎？"
                             class="flex-1 rounded-md border border-[#e3e3e0] bg-transparent px-3 py-2 text-sm dark:border-[#3E3E3A]"
-                            :disabled="http.processing"
+                            :disabled="processing"
                         />
                         <button
                             type="submit"
                             class="rounded-md bg-[#1b1b18] px-4 py-2 text-sm text-white disabled:opacity-50 dark:bg-[#EDEDEC] dark:text-[#1b1b18]"
                             :disabled="
-                                http.processing ||
-                                http.message.trim() === '' ||
-                                http.api_key.trim() === ''
+                                processing ||
+                                form.message.trim() === '' ||
+                                form.api_key.trim() === ''
                             "
                         >
                             送出
                         </button>
                     </div>
-                    <p
-                        v-if="http.errors.message"
-                        class="mt-2 text-sm text-red-600"
-                    >
-                        {{ http.errors.message }}
+                    <p v-if="errors.message" class="mt-2 text-sm text-red-600">
+                        {{ errors.message }}
                     </p>
                     <p
-                        v-else-if="requestFailed && !http.errors.api_key"
+                        v-else-if="requestFailed && !errors.api_key"
                         class="mt-2 text-sm text-red-600"
                     >
                         請求失敗，請稍後再試。
