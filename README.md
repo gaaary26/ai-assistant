@@ -53,6 +53,7 @@ flowchart LR
 - **時序資料管理**：快照表建立 `(bike_station_id, recorded_at)` 複合索引，透過 `MassPrunable` 每天自動清除 7 天前的資料，控制資料量。
 - **地理查詢**：先用經緯度 bounding box 在資料庫篩出候選站點，再用 haversine 公式計算實際距離，避免全表計算。
 - **Agent 不猜答案**：system prompt 要求 agent 一律透過工具查資料，並說明資料的更新時間；每個工具都會驗證參數，並以 JSON Schema 描述給模型。
+- **SSE 串流回應**：聊天 API 用 `response()->eventStream()` 逐一推送 agent 的工具呼叫、工具結果與文字片段，畫面即時顯示 agent 正在做什麼。因為 API key 放在 POST body，前端不用只支援 GET 的 `EventSource`，改用 `fetch` 讀取串流。驗證錯誤在串流開始前以 422 回傳；串流中途供應商失敗時，送出 `error` 事件。
 - **API key 不落地**：使用者的 API key 只在送出請求時傳到伺服器、轉發給 AI 供應商，伺服器不儲存。使用者可選擇存在自己的瀏覽器（localStorage）。聊天 API 另有 rate limit（每分鐘 20 次）。
 
 ## 技術棧
@@ -120,7 +121,7 @@ php artisan test
 
 ## Roadmap
 
-- [ ] 改用 SSE 串流回應
+- [x] 改用 SSE 串流回應
 - [ ] 歷史趨勢的彙總改在 SQL 層完成，評估改用 TimescaleDB continuous aggregate
 - [ ] Python 預測服務：預測站點下一小時是否會沒車，作為新的 agent 工具
 - [ ] 正式環境用的 Dockerfile／Docker Compose（app、queue worker、scheduler、DB）
